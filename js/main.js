@@ -1,0 +1,119 @@
+// Start-up, routing and the page shell (top bar, progress, step area, Back / Next).
+import { h } from "./dom.js";
+import { t, getLang, setLang, initLang } from "./i18n.js";
+import { openForm } from "./api.js";
+import { isQuestion, progress, needsSignature, needsInitials } from "./rules.js";
+import { makePads, renderSign, validateSign, exportPads } from "./steps/sign.js";
+import { renderQuestions, validateQuestions, photoCounts } from "./steps/questions.js";
+import { renderReview, validateReview, finish } from "./steps/review.js";
+import { openViewer } from "./viewer.js";
+import { stateView } from "./states.js";
+import { isPreview, isDemo, fromPayload, loadDemo, demoState } from "./preview.js";
+
+const root = document.getElementById("app");
+const app = { data: null, form: {}, steps: [], i: 0 };
+let main, bar, current = () => render();
+
+app.updateProgress = () => {
+  if (!bar) return;
+  const step = app.steps[app.i];
+  const p = progress(app.boxes, app.role, app.values, photoCounts(app));
+  const pct = step === "review" ? 100 : p.total && step === "questions" ? (p.done / p.total) * 100 : (app.i / app.steps.length) * 100;
+  bar.style.width = `${Math.round(pct)}%`;
+};
+app.showBox = (box) => openViewer(app, { box });
+app.syncSignature = () => exportPads(app);
+app.go = (i) => { app.i = i; render(); };
+app.reload = () => boot();
+app.finished = (state) => (state === "copy" ? boot() : showState("done"));
+
+function langSwitch() {
+  return h("div", { class: "seg", role: "group", "aria-label": t("langLabel") }, ["en", "es"].map((l) =>
+    h("button", { type: "button", class: getLang() === l ? "on" : "", "aria-pressed": getLang() === l, onclick: () => { setLang(l); current(); } }, l.toUpperCase())));
+}
+
+function topRow() {
+  return h("div", { class: "top-row" }, h("div", { class: "form-name" }, h("span", { class: "name" }, app.form?.name ?? ""), app.preview ? h("span", { class: "pill" }, t("preview")) : null), langSwitch());
+}
+
+function showState(kind, data) {
+  current = () => showState(kind, data);
+  document.title = app.form?.name ?? "";
+  root.replaceChildren(h("header", { class: "top" }, topRow()), h("main", { class: "scroll" }, stateView(app, kind, data)));
+}
+
+function render() {
+  current = render;
+  document.title = app.form?.name ?? "";
+  const last = app.i === app.steps.length - 1;
+  bar = h("div", { class: "bar-fill" });
+  main = h("main", { class: "scroll", id: "main" });
+  const step = app.steps[app.i];
+  if (step === "sign") renderSign(main, app);
+  else if (step === "questions") renderQuestions(main, app);
+  else renderReview(main, app);
+  root.replaceChildren(
+    h("header", { class: "top" }, topRow(),
+      h("div", { class: "top-row" }, h("div", { class: "bar", role: "progressbar" }, bar),
+        h("button", { type: "button", class: "link", onclick: () => openViewer(app) }, t("viewDocument")))),
+    main,
+    h("footer", { class: "bottom" },
+      h("button", { type: "button", class: "btn back", disabled: app.i === 0, onclick: () => { app.i--; render(); } }, t("back")),
+      h("button", { type: "button", class: "btn primary grow", onclick: next }, t(last ? "finish" : "next"))));
+  app.updateProgress();
+}
+
+async function next() {
+  const step = app.steps[app.i];
+  if (step === "sign" && !(await validateSign(app))) return;
+  if (step === "questions" && !validateQuestions(app)) return;
+  if (step === "review") { if (validateReview(app)) finish(app); return; }
+  app.i++;
+  render();
+}
+
+function start(data) {
+  Object.assign(app, { data, form: data.form, boxes: data.boxes, role: data.role ?? data.signer.role, signer: data.signer, signers: data.signers ?? [],
+    answers: data.answers ?? {}, values: {}, files: {}, sig: {}, touched: new Set(), showErrors: false, agreed: false, i: 0,
+    preview: !!data.preview, token: data.token, documentUrl: data.document_url, photoUrls: data.photo_urls, imageUrls: data.images, pdfBytes: data.pdfBytes ?? null });
+  for (const b of app.boxes) if (b.assignee === app.role && isQuestion(b)) app.values[b.key] = app.answers[b.key] ?? b.default_value ?? "";
+  app.pads = makePads(app);
+  app.steps = [...(needsSignature(app.boxes, app.role) || needsInitials(app.boxes, app.role) ? ["sign"] : []),
+    ...(app.boxes.some((b) => b.assignee === app.role && isQuestion(b)) ? ["questions"] : []), "review"];
+  render();
+}
+
+function route(data) {
+  app.form = data.form ?? app.form;
+  const others = (data.signers ?? []).filter((s) => s.role !== data.signer?.role && s.status !== "completed").map((s) => s.name).join(", ");
+  switch (data.state) {
+    case "open": return start(data);
+    case "submitted": return showState("waiting", { names: others });
+    case "copy": return showState(data.final_pdf_url ? "copy" : "copy_pending", { url: data.final_pdf_url, until: data.form?.copies_expire_at });
+    case "canceled": case "expired": case "copy_expired": return showState(data.state);
+    default: return showState("not_found");
+  }
+}
+
+async function boot() {
+  initLang();
+  if (isPreview()) {
+    window.fillAndSignPreview = (payload) => start(fromPayload(payload));
+    return;
+  }
+  if (isDemo()) {
+    const demo = demoState();
+    if (demo) { app.form = demo.form; return showState(demo.kind, demo.data); }
+    return start(await loadDemo());
+  }
+  const token = /^#t=([A-Za-z0-9_-]{16,})$/.exec(location.hash)?.[1];
+  if (!token) return showState("not_found");
+  try {
+    const data = await openForm(token);
+    app.token = token;
+    data.token = token;
+    route(data);
+  } catch { showState("error"); }
+}
+
+boot();
