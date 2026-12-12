@@ -2,7 +2,7 @@
 import { h } from "../dom.js";
 import { t, getLang } from "../i18n.js";
 import { MAX_PHOTO_BYTES } from "../api.js";
-import { visibleQuestions, answerError, normalize, display, optionLabel, questionText, progress } from "../rules.js";
+import { visibleQuestions, answerError, normalize, display, optionLabel, questionText, progress, fileLimit } from "../rules.js";
 
 let cards, list, eyebrow, app;
 
@@ -77,6 +77,7 @@ function control(b, q) {
       return sel;
     }
     case "photo": return photoControl(b);
+    case "file": return fileControl(b);
     default: {
       const fc = b.format_check;
       const attrs = { ...common, type: "text", value: val(), autocomplete: "off", autocapitalize: "sentences" };
@@ -126,6 +127,44 @@ function photoControl(b) {
   }
   paint();
   return h("div", { class: "photo", id: `q-${b.key}` }, thumbs, count, buttons);
+}
+
+// File upload box (COI, W-9, license): PDFs or photos, listed by name.
+const FILE_OK = (f) => f.type === "application/pdf" || f.type.startsWith("image/") || /\.(pdf|heic|heif)$/i.test(f.name);
+
+function fileControl(b) {
+  const max = fileLimit(b);
+  const files = (app.files[b.key] ??= []);
+  const names = h("div", { class: "file-list" });
+  const count = h("div", { class: "muted small" });
+  const pick = (capture) => {
+    const input = h("input", { type: "file", accept: capture ? "image/*" : "application/pdf,image/*", multiple: !capture && max > 1,
+      capture: capture ? "environment" : null, class: "hidden", "aria-hidden": "true", tabindex: "-1" });
+    input.addEventListener("change", () => { add([...input.files]); input.value = ""; });
+    return h("button", { type: "button", class: "btn ghost", onclick: () => input.click() }, t(capture ? "takePhoto" : "chooseFile"), input);
+  };
+  const buttons = h("div", { class: "row" }, pick(false), pick(true));
+  function add(picked) {
+    const card = cards.get(b.key);
+    card.extra = "";
+    for (const file of picked) {
+      if (files.length >= max) break;
+      if (!FILE_OK(file)) { card.extra = "err_file_type"; continue; }
+      if (file.size > MAX_PHOTO_BYTES) { card.extra = "err_file_big"; continue; }
+      const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      files.push({ file: pdf && file.type !== "application/pdf" ? new File([file], file.name, { type: "application/pdf" }) : file });
+    }
+    paint(); touch(b);
+  }
+  function paint() {
+    names.replaceChildren(...files.map((f, i) => h("div", { class: "file-item" },
+      h("span", { class: "file-name" }, f.file.name),
+      h("button", { type: "button", class: "icon-btn", "aria-label": t("removeFile"), onclick: () => { files.splice(i, 1); cards.get(b.key).extra = ""; paint(); touch(b); } }, "×"))));
+    count.textContent = `${t("photoCount", files.length, max)} · ${t("fileTypes")}`;
+    buttons.classList.toggle("hidden", files.length >= max);
+  }
+  paint();
+  return h("div", { class: "photo", id: `q-${b.key}` }, names, count, buttons);
 }
 
 /** Shows every error and scrolls to the first problem. True when all is good. */

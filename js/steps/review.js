@@ -1,7 +1,7 @@
-// Step 3: check the signing spots and answers, agree, then upload photos and submit.
+// Step 3: check the signing spots and answers, agree (ESIGN consent), then upload photos and files and submit.
 import { h } from "../dom.js";
 import { t, getLang } from "../i18n.js";
-import { submitForm, uploadPhotos } from "../api.js";
+import { submitForm, uploadAll } from "../api.js";
 import { signatureSpots, visibleQuestions, submission, display, normalize, optionLabel, questionText } from "../rules.js";
 import { exportPads } from "./sign.js";
 
@@ -17,6 +17,7 @@ export function renderReview(el, app) {
   const answers = qs.map((b) => {
     const v = app.values[b.key] ?? "";
     const shown = b.type === "photo" ? t("photos", app.files[b.key]?.length ?? 0)
+      : b.type === "file" ? (app.files[b.key] ?? []).map((f) => f.file.name).join(", ")
       : b.type === "radio" || b.type === "dropdown" ? optionLabel(b, v, getLang())
       : b.type === "checkbox" ? t(v === "Checked" ? "checked" : "unchecked") : display(b, normalize(b, v));
     return h("div", { class: "answer" }, h("div", { class: "muted small" }, questionText(b, getLang())), h("div", null, shown || t("noAnswer")));
@@ -29,7 +30,8 @@ export function renderReview(el, app) {
     spots.length ? h("div", { class: "card list" }, spotRows) : null,
     answers.length ? h("div", { class: "card" }, h("div", { class: "card-head" }, h("strong", null, t("yourAnswers")),
       app.steps.includes("questions") ? h("button", { type: "button", class: "link", onclick: () => app.go(app.steps.indexOf("questions")) }, t("edit")) : null), answers) : null,
-    h("div", { class: "card" }, h("label", { class: "agree" }, agree, h("span", null, t("agree"))), agreeErr));
+    h("div", { class: "card" }, h("label", { class: "agree" }, agree, h("span", null, t("agree"))),
+      h("details", { class: "consent" }, h("summary", null, t("consentMore")), t("consentFull").map((p) => h("p", null, p))), agreeErr));
 }
 
 export function validateReview(app) {
@@ -60,10 +62,11 @@ export async function finish(app) {
   const o = overlay(t("sending"));
   try {
     await exportPads(app);
-    const files = Object.fromEntries(visibleQuestions(app.boxes, app.role, app.values).filter((b) => b.type === "photo" && app.files[b.key]?.length).map((b) => [b.key, app.files[b.key]]));
-    const photos = await uploadPhotos(app.token, files, (a, n) => o.text(t("uploading", a, n)));
+    const shown = visibleQuestions(app.boxes, app.role, app.values).filter((b) => app.files[b.key]?.length);
+    const pick = (type) => Object.fromEntries(shown.filter((b) => b.type === type).map((b) => [b.key, app.files[b.key]]));
+    const up = await uploadAll(app.token, pick("photo"), pick("file"), (a, n, isFile) => o.text(t(isFile ? "uploadingFile" : "uploading", a, n)));
     o.text(t("signing"));
-    const res = await submitForm(app.token, { answers: submission(app.boxes, app.role, app.values), photos,
+    const res = await submitForm(app.token, { answers: submission(app.boxes, app.role, app.values), photos: up.photos, files: up.files, consent: true,
       ...(app.sig.signature ? { signature: app.sig.signature } : {}), ...(app.sig.initials ? { initials: app.sig.initials } : {}) });
     o.close();
     app.finished(res.state);

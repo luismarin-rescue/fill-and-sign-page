@@ -1,4 +1,4 @@
-// Server calls (Supabase Edge Functions: open-form, submit, public-form) and photo uploads. The token is only ever sent in a POST body.
+// Server calls (Supabase Edge Functions: open-form, submit, public-form) and photo/file uploads. The token is only ever sent in a POST body.
 const BASE = "https://lhwewacfuctnwgokcsto.supabase.co/functions/v1/";
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
 
@@ -63,30 +63,54 @@ export async function uploadBlob(entry) {
   return entry.blob;
 }
 
-/** files: { BoxKey: [{file}] } -> { BoxKey: [storage path] } */
-export async function uploadPhotos(token, files, onProgress) {
-  const keys = Object.keys(files).filter((k) => files[k].length);
-  if (!keys.length) return {};
-  const counts = Object.fromEntries(keys.map((k) => [k, files[k].length]));
-  const { uploads } = await post("submit", { token, action: "photo_urls", photos: counts });
-  const total = keys.reduce((n, k) => n + counts[k], 0);
+/** Attached file (file box): PDFs, JPEG and PNG go up untouched; other photos as JPEG like uploadBlob. */
+export async function fileBlob(entry) {
+  return entry.file.type === "application/pdf" ? entry.file : uploadBlob(entry);
+}
+const EXT = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+
+/**
+ * photos: { BoxKey: [{file}] }, files: { BoxKey: [{file}] } (file boxes)
+ *   -> { photos: { BoxKey: [path] }, files: { BoxKey: [{ path, name }] } }
+ * onProgress(done, total, isFile)
+ */
+export async function uploadAll(token, photos, files, onProgress) {
+  const pKeys = Object.keys(photos).filter((k) => photos[k].length);
+  const fKeys = Object.keys(files).filter((k) => files[k].length);
+  const out = { photos: {}, files: {} };
+  if (!pKeys.length && !fKeys.length) return out;
+  const blobs = {};
+  for (const k of fKeys) blobs[k] = await Promise.all(files[k].map(fileBlob));
+  const { uploads } = await post("submit", {
+    token, action: "photo_urls",
+    photos: Object.fromEntries(pKeys.map((k) => [k, photos[k].length])),
+    files: Object.fromEntries(fKeys.map((k) => [k, blobs[k].map((b) => EXT[b.type] ?? "jpg")])),
+  });
+  const total = [...pKeys, ...fKeys].reduce((n, k) => n + (photos[k] ?? files[k]).length, 0);
   let done = 0;
-  const paths = {};
-  for (const k of keys) {
-    paths[k] = [];
-    for (let i = 0; i < counts[k]; i++) {
-      const blob = await uploadBlob(files[k][i]);
-      const slot = uploads[k][i];
-      let res;
-      try {
-        res = await fetch(slot.url, { method: "PUT", headers: { "Content-Type": blob.type, "x-upsert": "true" }, body: blob });
-      } catch { throw new ApiError(0, null); }
-      if (!res.ok) throw new ApiError(res.status, null);
-      paths[k].push(slot.path);
-      onProgress?.(++done, total);
+  const put = async (slot, blob, isFile) => {
+    let res;
+    try {
+      res = await fetch(slot.url, { method: "PUT", headers: { "Content-Type": blob.type, "x-upsert": "true" }, body: blob });
+    } catch { throw new ApiError(0, null); }
+    if (!res.ok) throw new ApiError(res.status, null);
+    onProgress?.(++done, total, isFile);
+  };
+  for (const k of pKeys) {
+    out.photos[k] = [];
+    for (let i = 0; i < photos[k].length; i++) {
+      await put(uploads[k][i], await uploadBlob(photos[k][i]), false);
+      out.photos[k].push(uploads[k][i].path);
     }
   }
-  return paths;
+  for (const k of fKeys) {
+    out.files[k] = [];
+    for (let i = 0; i < blobs[k].length; i++) {
+      await put(uploads[k][i], blobs[k][i], true);
+      out.files[k].push({ path: uploads[k][i].path, name: files[k][i].file.name });
+    }
+  }
+  return out;
 }
 
 export const submitForm = (token, payload) => post("submit", { token, action: "submit", ...payload });

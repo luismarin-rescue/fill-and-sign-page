@@ -1,4 +1,5 @@
-// Start-up, routing and the page shell (top bar, progress, step area, Back / Next), plus public links (#p=).
+// Start-up, routing and the page shell (top bar, progress, step area, Back / Next), plus public links (#p=)
+// and the Mac engine mode (#engine, engine.js).
 import { h } from "./dom.js";
 import { t, getLang, setLang, initLang } from "./i18n.js";
 import { openForm, publicInfo } from "./api.js";
@@ -160,6 +161,10 @@ function showStart(ptoken, resume) {
 
 async function boot() {
   initLang();
+  if (location.hash === "#engine") { // the Mac app draws PDFs with this page's code (engine.js)
+    const { installEngine } = await import("./engine.js");
+    return installEngine();
+  }
   if (isPreview()) {
     window.fillAndSignPreview = (payload) => start(fromPayload(payload));
     return;

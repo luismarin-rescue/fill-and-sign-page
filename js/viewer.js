@@ -4,23 +4,29 @@ import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { buildPdf } from "./place.js";
 import { h } from "./dom.js";
 import { t, getLang } from "./i18n.js";
-import { fetchBytes, uploadBlob } from "./api.js";
-import { submission, visibleQuestions } from "./rules.js";
+import { fetchBytes, uploadBlob, fileBlob } from "./api.js";
+import { submission, visibleQuestions, fileNames } from "./rules.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 
 let cache = null; // { key, doc, pages, ... } of the last build, reused if nothing changed
-let other = null; // other signers' photos and images, fetched once
+let other = null; // other signers' photos, attached files and images, fetched once
 
 const dataBytes = async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer());
 
 async function otherAssets(app) {
   if (other) return other;
-  const photos = {}, images = {};
-  for (const [k, urls] of Object.entries(app.photoUrls ?? {})) photos[k] = await Promise.all(urls.map(fetchBytes));
+  const photos = {}, images = {}, files = {};
+  const fileKeys = new Set(app.boxes.filter((b) => b.type === "file").map((b) => b.key));
+  for (const [k, urls] of Object.entries(app.photoUrls ?? {})) {
+    const bytes = await Promise.all(urls.map(fetchBytes));
+    if (!fileKeys.has(k)) { photos[k] = bytes; continue; }
+    const names = fileNames(app.answers[k]);
+    files[k] = bytes.map((b, i) => ({ name: names[i] ?? `${i + 1}`, bytes: b }));
+  }
   for (const [role, kinds] of Object.entries(app.imageUrls ?? {}))
     for (const [kind, url] of Object.entries(kinds ?? {})) if (url) (images[role] ??= {})[kind] = await fetchBytes(url);
-  return (other = { photos, images });
+  return (other = { photos, images, files });
 }
 
 async function buildBytes(app) {
@@ -31,6 +37,9 @@ async function buildBytes(app) {
   const photos = { ...o.photos };
   for (const b of visible) if (b.type === "photo" && app.files[b.key]?.length)
     photos[b.key] = await Promise.all(app.files[b.key].map(async (f) => new Uint8Array(await (await uploadBlob(f)).arrayBuffer())));
+  const files = { ...o.files };
+  for (const b of visible) if (b.type === "file" && app.files[b.key]?.length)
+    files[b.key] = await Promise.all(app.files[b.key].map(async (f) => ({ name: f.file.name, bytes: new Uint8Array(await (await fileBlob(f)).arrayBuffer()) })));
   const images = { ...o.images, [app.role]: { ...o.images[app.role] } };
   for (const kind of ["signature", "initials"]) if (app.sig[kind]) images[app.role][kind] = await dataBytes(app.sig[kind]);
   const waiting = {};
@@ -38,7 +47,8 @@ async function buildBytes(app) {
   const values = { ...app.answers, ...submission(app.boxes, app.role, app.values) };
   const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local date
   for (const b of app.boxes) if (b.assignee === app.role && b.type === "date_signed" && !values[b.key]) values[b.key] = today;
-  return buildPdf(PDFLib, { pdfBytes: app.pdfBytes, boxes: app.boxes, values, photos, images, waiting, highlight: app.role, labels: { waiting: (n) => t("waitingOn", n) } });
+  return buildPdf(PDFLib, { pdfBytes: app.pdfBytes, boxes: app.boxes, values, photos, images, files, waiting, highlight: app.role,
+    labels: { waiting: (n) => t("waitingOn", n), attached: (l) => t("attached", l), page: (n) => t("pageLower", n), unreadable: (n) => t("unreadable", n) } });
 }
 
 const stamp = (app) => JSON.stringify([getLang(), submission(app.boxes, app.role, app.values),

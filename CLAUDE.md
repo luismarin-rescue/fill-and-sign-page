@@ -20,6 +20,8 @@ Phone page for Fill and Sign signers. Token comes from `location.hash` (`#t=<tok
 - `js/viewer.js`: View document sheet (place.js + pdf.js), Show me where
 - `js/states.js`: done, waiting, canceled, expired, not found, copy screens
 - `js/preview.js`: `#preview` and `#demo` loading
+- `js/engine.js`: `#engine` for the Mac app (hidden web view): `build` (place.js) and `markup` (markup.js) return base64 PDFs
+- `js/markup.js`: prints Mac markups (text, checks, images, whiteout, highlight, shapes) into pages; no DOM
 - `js/dom.js`: `h()` element builder
 - `vendor/`: pdf-lib, pdf.js, Signature font. `tests/`: node tests, demo data
 
@@ -28,6 +30,7 @@ Base `https://lhwewacfuctnwgokcsto.supabase.co/functions/v1/`, POST JSON, no aut
 - `open-form {token}` returns `{state}`: not_found, canceled, expired, copy_expired, open, submitted, copy.
   open/submitted add signer, signers, form, boxes, answers, photo_urls, images, document_url. copy has final_pdf_url (10-minute download link, null = still preparing; the Download button asks again on each tap).
 - `submit {token, action:"photo_urls", photos:{key:count}}` returns `{uploads:{key:[{path,url}]}}`; PUT each file to its url.
-- `submit {token, action:"submit", answers, photos:{key:[path]}, signature, initials}` returns `{state:"submitted"|"copy"}`.
+- `submit {token, action:"photo_urls", photos:{key:count}, files:{key:["pdf"|"jpg"|"png"]}}`: file boxes get upload links too.
+- `submit {token, action:"submit", answers, photos:{key:[path]}, files:{key:[{path,name}]}, consent:true, signature, initials}` returns `{state:"submitted"|"copy"}`. No consent = 400 consent_required.
 - `public-form {ptoken, action:"info"}` returns `{state: open|closed|not_found, form}`; `{ptoken, action:"start", first, last, cell, email, website}` returns `{state:"open", token}`, or 400 `{error:"bad_input", fields}`, 429 `{error:"too_many"}`, 409 `{state:"closed"}`. `website` is a hidden bot trap.
 - Errors are `{error}`; 409 with `{state}` means the link changed: reload.

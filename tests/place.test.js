@@ -68,3 +68,25 @@ test("final copy (as finish builds it): no waiting text, flattened, blank option
 test("winAnsi keeps Spanish letters", () => {
   assert.equal(winAnsi("Sí, señor ¿qué? — 漢"), "Sí, señor ¿qué? — ?");
 });
+
+test("attached files become pages after the document, with labels", async () => {
+  const doc = await PDFLib.PDFDocument.create();
+  doc.addPage([612, 792]);
+  const pdfBytes = await doc.save();
+  const extra = await PDFLib.PDFDocument.create();
+  extra.addPage([612, 792]); extra.addPage([612, 792]);
+  const extraBytes = await extra.save();
+  const boxes = [
+    b("Box1", "file", "signer1", 50, 500, 300, 30, { photo_count: 3 }),
+    b("Box2", "file", "signer1", 50, 700, 300, 30),
+    b("Box3", "file", "signer2", 50, 300, 300, 30, { required: false }),
+  ];
+  const files = {
+    Box1: [{ name: "COI.pdf", bytes: extraBytes }, { name: "license.png", bytes: PNG }, { name: "broken.pdf", bytes: Uint8Array.from([0x25, 0x50, 0x44, 0x46, 1, 2]) }],
+    Box2: [{ name: "W-9.pdf", bytes: extraBytes }],
+  };
+  const out = await buildPdf(PDFLib, { pdfBytes, boxes, values: { Box1: "[]", Box2: "[]" }, files });
+  const done = await PDFLib.PDFDocument.load(out);
+  // 1 document page + W-9 (2, its box is higher on the page so it comes first) + COI (2) + photo (1) + unreadable note (1)
+  assert.equal(done.getPageCount(), 7);
+});

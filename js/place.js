@@ -2,16 +2,19 @@
 // No DOM: the signer's page uses it for View document, and finish (Phase 6) can import it
 // in Deno to build the final flattened PDF the same way.
 //
-//   const bytes = await buildPdf(PDFLib, { pdfBytes, boxes, values, photos, images, waiting, highlight, labels })
+//   const bytes = await buildPdf(PDFLib, { pdfBytes, boxes, values, photos, images, files, waiting, highlight, labels })
 //
 // pdfBytes  original document (Uint8Array / ArrayBuffer)
 // boxes     box rows (PDF points, origin bottom-left, page 0-based)
 // values    { BoxKey: stored value } for every answered box, auto boxes included; formulas are recomputed here
 // photos    { BoxKey: [bytes, ...] } JPEG or PNG
 // images    { signer1: { signature: pngBytes, initials: pngBytes }, signer2: {...} }
+// files     { BoxKey: [{ name, bytes }, ...] } attached PDFs or photos: added as pages after the document,
+//           and the box says "Attached: name (page N)"
 // waiting   { signer2: "Maria" }: that signer's empty spots show "Waiting on Maria" (View document only)
 // highlight "signer1": tint that signer's empty spots yellow (View document only)
-// labels    { waiting: (name) => "Waiting on " + name }
+// labels    { waiting: (name) => "Waiting on " + name, attached: (list) => "Attached: " + list,
+//             page: (n) => "page " + n, unreadable: (name) => "..." }
 
 import { display, withFormulas, SIGN_TYPES } from "./rules.js";
 
@@ -22,8 +25,9 @@ const INK = [0.05, 0.1, 0.2];
 
 export async function buildPdf(PDFLib, opts) {
   const { PDFDocument, StandardFonts, rgb } = PDFLib;
-  const { pdfBytes, boxes, photos = {}, images = {}, waiting = {}, highlight = null } = opts;
-  const labels = { waiting: (n) => `Waiting on ${n}`, ...opts.labels };
+  const { pdfBytes, boxes, photos = {}, images = {}, files = {}, waiting = {}, highlight = null } = opts;
+  const labels = { waiting: (n) => `Waiting on ${n}`, attached: (list) => `Attached: ${list}`, page: (n) => `page ${n}`,
+    unreadable: (name) => `${name} couldn't be added to this PDF (it may be password protected).`, ...opts.labels };
   const values = withFormulas(boxes, opts.values ?? {});
 
   const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
@@ -32,6 +36,7 @@ export async function buildPdf(PDFLib, opts) {
   const color = (c) => rgb(c[0], c[1], c[2]);
   const form = safeForm(doc);
   const embedded = new Map(); // bytes -> PDFImage, so one signature image is embedded once
+  const attachedAt = await appendFiles(); // BoxKey -> [first page number of each file]
 
   async function embed(bytes) {
     if (!bytes) return null;
@@ -53,6 +58,14 @@ export async function buildPdf(PDFLib, opts) {
       const img = await embed(images[box.assignee]?.[box.type]);
       if (img) drawContained(page, img, r, 1);
       else marker(box, r);
+      continue;
+    }
+    if (box.type === "file") {
+      const list = files[box.key] ?? [];
+      if (list.length) {
+        const where = list.map((f, i) => `${f.name} (${labels.page(attachedAt[box.key][i])})`).join(", ");
+        drawText(page, labels.attached(where), r);
+      } else marker(box, r);
       continue;
     }
     if (box.type === "photo") {
@@ -77,6 +90,37 @@ export async function buildPdf(PDFLib, opts) {
   return doc.save();
 
   // --- drawing helpers (closures over doc/font) ---
+
+  // Attached files go after the document in box order (page, then top to bottom): PDF pages copied
+  // as they are, photos fitted uncropped on a letter page turned to match the photo.
+  async function appendFiles() {
+    const at = {};
+    const order = boxes.filter((b) => b.type === "file" && files[b.key]?.length)
+      .sort((a, b) => a.page - b.page || (b.y + b.height) - (a.y + a.height) || a.x - b.x);
+    for (const box of order) {
+      at[box.key] = [];
+      for (const f of files[box.key]) {
+        at[box.key].push(doc.getPageCount() + 1);
+        const u8 = f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes);
+        try {
+          if (isPdf(u8)) {
+            const src = await PDFDocument.load(u8, { ignoreEncryption: true });
+            if (src.isEncrypted) throw new Error("encrypted"); // its pages would copy as garbage
+            for (const pg of await doc.copyPages(src, src.getPageIndices())) doc.addPage(pg);
+          } else {
+            const img = await embed(u8);
+            const wide = img.width > img.height;
+            const pg = doc.addPage(wide ? [792, 612] : [612, 792]);
+            drawContained(pg, img, { x: 36, y: 36, w: pg.getWidth() - 72, h: pg.getHeight() - 72 });
+          }
+        } catch {
+          const pg = doc.addPage([612, 792]);
+          drawText(pg, labels.unreadable(f.name), { x: 54, y: 680, w: 504, h: 60 });
+        }
+      }
+    }
+    return at;
+  }
 
   function marker(box, r) {
     const name = waiting[box.assignee];
@@ -168,6 +212,8 @@ export async function buildPdf(PDFLib, opts) {
 }
 
 // --- form fields (imported PDFs keep their real fields) ---
+
+const isPdf = (u8) => u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46; // %PDF
 
 function safeForm(doc) {
   try { const f = doc.getForm(); return f.getFields().length ? f : null; } catch { return null; }

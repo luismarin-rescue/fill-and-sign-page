@@ -6,11 +6,16 @@
 //   date           "YYYY-MM-DD"        checkbox "Checked" / "Unchecked"
 //   radio/dropdown the option's English text   phone check "7135551234"
 //   photo          value empty, files in answers.photo_paths
+//   file           JSON list of the file names (set by the server), files in answers.photo_paths
 //   formula        computed by formula.js ("$1,234.50" when built from dollar boxes)
 
 import { computeFormulas } from "./formula.js";
 
-export const QUESTION_TYPES = ["text", "number", "dollar", "date", "checkbox", "radio", "dropdown", "photo"];
+export const QUESTION_TYPES = ["text", "number", "dollar", "date", "checkbox", "radio", "dropdown", "photo", "file"];
+/** Question boxes answered with uploads (photos or attached files) instead of a typed value. */
+export const UPLOAD_TYPES = ["photo", "file"];
+export const MAX_FILES = 5; // per file upload box (the server allows the same)
+export const fileLimit = (box) => Math.min(MAX_FILES, Math.max(1, box.photo_count ?? 1));
 export const AUTO_TYPES = ["name", "email", "phone", "date_signed"];
 export const SIGN_TYPES = ["signature", "initials"];
 
@@ -99,6 +104,11 @@ export function formatDollars(n) {
 function usDate(v) { const iso = isoDate(v); if (!iso) return v; const [y, m, d] = iso.split("-"); return `${m}/${d}/${y}`; }
 function usPhone(v) { const d = phoneDigits(v); return d ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : v; }
 
+/** File names stored for a file box (JSON list), or []. */
+export function fileNames(value) {
+  try { const v = JSON.parse(value || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+}
+
 /** Option label in the signer's language; the stored value stays English. */
 export function optionLabel(box, value, lang) {
   const o = (box.options ?? []).find((x) => x.en === value);
@@ -145,11 +155,11 @@ export const needsInitials = (boxes, role) => boxes.some((b) => b.assignee === r
 /**
  * Problem with one answer, or null. Codes (labels live in i18n.js):
  *   required, phone, email, zip, date, number, dollar, choice, photos_min
- * photoCount: photos added for a photo box.
+ * photoCount: photos or files added for a photo or file box.
  */
 export function answerError(box, value, photoCount = 0) {
   const v = String(value ?? "").trim();
-  if (box.type === "photo") {
+  if (UPLOAD_TYPES.includes(box.type)) {
     if (box.required && photoCount < 1) return "required";
     return null;
   }
@@ -193,7 +203,7 @@ export function withFormulas(boxes, values) {
 export function submission(boxes, role, values) {
   const out = {};
   for (const b of visibleQuestions(boxes, role, values)) {
-    if (b.type === "photo") continue;
+    if (UPLOAD_TYPES.includes(b.type)) continue;
     let v = normalize(b, values[b.key]);
     if (b.type === "checkbox") v = v || "Unchecked";
     if (v !== "") out[b.key] = v;
@@ -206,7 +216,7 @@ export function submission(boxes, role, values) {
 /** Progress for the bar: shown questions answered / shown questions. */
 export function progress(boxes, role, values, photoCounts = {}) {
   const qs = visibleQuestions(boxes, role, values);
-  const done = qs.filter((b) => b.type === "photo" ? (photoCounts[b.key] ?? 0) > 0
+  const done = qs.filter((b) => UPLOAD_TYPES.includes(b.type) ? (photoCounts[b.key] ?? 0) > 0
     : b.type === "checkbox" ? values[b.key] === "Checked" || !b.required
     : String(values[b.key] ?? "").trim() !== "").length;
   return { done, total: qs.length };

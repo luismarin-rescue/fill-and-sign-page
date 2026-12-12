@@ -74,3 +74,15 @@ test("labels by language", () => {
   assert.equal(R.optionLabel(b, "Yes", "es"), "Sí");
   assert.equal(R.questionText({ ...b, question_es: "" }, "es"), "Financing?");
 });
+
+test("file boxes count uploads, are never submitted as values", async () => {
+  const { answerError, submission, progress, fileNames, fileLimit } = await import("../js/rules.js");
+  const f = { key: "Box20", type: "file", assignee: "signer1", required: true, page: 0, photo_count: 9 };
+  assert.equal(answerError(f, "", 0), "required");
+  assert.equal(answerError(f, "", 1), null);
+  assert.deepEqual(submission([f], "signer1", { Box20: "x" }), {});
+  assert.deepEqual(progress([f], "signer1", {}, { Box20: 2 }), { done: 1, total: 1 });
+  assert.deepEqual(fileNames('["a.pdf","b.jpg"]'), ["a.pdf", "b.jpg"]);
+  assert.deepEqual(fileNames("nope"), []);
+  assert.equal(fileLimit(f), 5);
+});
