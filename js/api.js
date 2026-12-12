@@ -1,4 +1,4 @@
-// Server calls (Supabase Edge Functions) and photo uploads. The token is only ever sent in a POST body.
+// Server calls (Supabase Edge Functions: open-form, submit, public-form) and photo uploads. The token is only ever sent in a POST body.
 const BASE = "https://lhwewacfuctnwgokcsto.supabase.co/functions/v1/";
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
 
@@ -7,6 +7,7 @@ export class ApiError extends Error {
     super(body?.error ?? "error");
     this.status = status; // 0 = no network
     this.state = body?.state;
+    this.body = body;
   }
 }
 
@@ -26,6 +27,19 @@ export async function openForm(token) {
     throw e;
   }
 }
+
+/** Public link: { state: open | closed | not_found, form } */
+export async function publicInfo(ptoken) {
+  try { return await post("public-form", { ptoken, action: "info" }); } catch (e) {
+    if (e.state) return { state: e.state };
+    throw e;
+  }
+}
+
+/** Public link: starts this person's own form. Returns { state: "open", token }; throws ApiError (body.fields, 429). */
+export const publicStart = (ptoken, p) => post("public-form", {
+  ptoken, action: "start", first: p.first, last: p.last, cell: p.cell, email: p.email, website: p.website,
+});
 
 export async function fetchBytes(url) {
   let res;

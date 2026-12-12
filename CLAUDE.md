@@ -16,6 +16,7 @@ Phone page for Fill and Sign signers. Token comes from `location.hash` (`#t=<tok
 - `js/main.js`: start-up, routing, top bar, Back / Next
 - `js/api.js`: server calls, photo uploads (full quality; HEIC/WebP re-encoded to JPEG 0.92)
 - `js/steps/sign.js`, `questions.js`, `review.js`: the three steps
+- `js/steps/start.js`: public link intro (`#p=<token>`): name, cell, email, then `public-form` start; main.js switches to the new `#t=` link and remembers it on the phone (localStorage) so reopening resumes
 - `js/viewer.js`: View document sheet (place.js + pdf.js), Show me where
 - `js/states.js`: done, waiting, canceled, expired, not found, copy screens
 - `js/preview.js`: `#preview` and `#demo` loading
@@ -28,4 +29,5 @@ Base `https://lhwewacfuctnwgokcsto.supabase.co/functions/v1/`, POST JSON, no aut
   open/submitted add signer, signers, form, boxes, answers, photo_urls, images, document_url. copy has final_pdf_url (10-minute download link, null = still preparing; the Download button asks again on each tap).
 - `submit {token, action:"photo_urls", photos:{key:count}}` returns `{uploads:{key:[{path,url}]}}`; PUT each file to its url.
 - `submit {token, action:"submit", answers, photos:{key:[path]}, signature, initials}` returns `{state:"submitted"|"copy"}`.
+- `public-form {ptoken, action:"info"}` returns `{state: open|closed|not_found, form}`; `{ptoken, action:"start", first, last, cell, email, website}` returns `{state:"open", token}`, or 400 `{error:"bad_input", fields}`, 429 `{error:"too_many"}`, 409 `{state:"closed"}`. `website` is a hidden bot trap.
 - Errors are `{error}`; 409 with `{state}` means the link changed: reload.

@@ -1,10 +1,10 @@
-// Full-page messages: done, waiting, canceled, expired, not found, copy, copy expired, no connection.
+// Full-page messages: done, waiting, canceled, expired, not found, closed (public link off), copy, copy expired, no connection.
 import { h } from "./dom.js";
 import { t, getLang } from "./i18n.js";
 
 const ICON = { done: "✓", waiting: "…", copy: "✓", copy_pending: "…" };
 
-/** kind: done | waiting | canceled | expired | not_found | copy | copy_pending | copy_expired | error */
+/** kind: done | waiting | canceled | expired | not_found | closed | copy | copy_pending | copy_expired | error */
 export function stateView(app, kind, data = {}) {
   const body = h("p", { class: "muted" });
   const actions = h("div", { class: "state-actions" });

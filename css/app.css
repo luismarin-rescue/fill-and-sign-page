@@ -106,6 +106,11 @@ input[type=text], input[type=tel], input[type=email], input[type=date], select {
 .agree { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; min-height: 44px; }
 .agree input { width: 26px; height: 26px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
 
+/* public link start */
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.resume { border-color: var(--accent); }
+.resume .btn { align-self: flex-start; }
+
 /* states */
 .state { margin: auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px 8px; }
 .state-icon { width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: 32px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }

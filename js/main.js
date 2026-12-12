@@ -1,11 +1,12 @@
-// Start-up, routing and the page shell (top bar, progress, step area, Back / Next).
+// Start-up, routing and the page shell (top bar, progress, step area, Back / Next), plus public links (#p=).
 import { h } from "./dom.js";
 import { t, getLang, setLang, initLang } from "./i18n.js";
-import { openForm } from "./api.js";
+import { openForm, publicInfo } from "./api.js";
 import { isQuestion, progress, needsSignature, needsInitials } from "./rules.js";
 import { makePads, renderSign, validateSign, exportPads } from "./steps/sign.js";
 import { renderQuestions, validateQuestions, photoCounts } from "./steps/questions.js";
 import { renderReview, validateReview, finish } from "./steps/review.js";
+import { renderStart } from "./steps/start.js";
 import { openViewer } from "./viewer.js";
 import { stateView } from "./states.js";
 import { isPreview, isDemo, fromPayload, loadDemo, demoState } from "./preview.js";
@@ -109,6 +110,54 @@ function route(data) {
   }
 }
 
+// ---------- public link (#p=<token>) ----------
+const RESUME = "fas-public:"; // this phone's own form per public link, so reopening the link resumes it
+
+function remembered(ptoken) {
+  try { return localStorage.getItem(RESUME + ptoken.slice(0, 16)); } catch { return null; }
+}
+function remember(ptoken, token) {
+  try { localStorage.setItem(RESUME + ptoken.slice(0, 16), token); } catch { /* private mode: no resume */ }
+}
+
+/** Switch to the person's own link and run the normal form. */
+function openLink(token) {
+  history.replaceState(null, "", `#t=${token}`);
+  pendingChecks = 0;
+  boot();
+}
+
+async function resumeFor(ptoken) {
+  const token = remembered(ptoken);
+  if (!token) return null;
+  const data = await openForm(token).catch(() => null);
+  if (data?.state === "open") return { token, kind: "open" };
+  if (data?.state === "submitted" || data?.state === "copy") return { token, kind: "done" };
+  return null;
+}
+
+async function bootPublic(ptoken) {
+  const [info, resume] = await Promise.all([publicInfo(ptoken), resumeFor(ptoken)]);
+  app.form = info.form ?? {};
+  if (info.state === "open") return showStart(ptoken, resume);
+  if (info.state === "closed") return resume ? openLink(resume.token) : showState("closed"); // started forms can still finish
+  return showState("not_found");
+}
+
+function showStart(ptoken, resume) {
+  current = () => showStart(ptoken, resume);
+  document.title = app.form?.name ?? "";
+  const body = h("main", { class: "scroll" });
+  const submit = renderStart(body, {
+    ptoken, resume: resume?.kind,
+    onResume: () => openLink(resume.token),
+    onStarted: (token) => { remember(ptoken, token); openLink(token); },
+    onState: (state) => showState(state === "closed" ? "closed" : "not_found"),
+  });
+  const button = h("button", { type: "button", class: "btn primary grow", onclick: () => submit(button) }, t("start"));
+  root.replaceChildren(h("header", { class: "top" }, topRow()), body, h("footer", { class: "bottom" }, button));
+}
+
 async function boot() {
   initLang();
   if (isPreview()) {
@@ -119,6 +168,10 @@ async function boot() {
     const demo = demoState();
     if (demo) { app.form = demo.form; return showState(demo.kind, demo.data); }
     return start(await loadDemo());
+  }
+  const ptoken = /^#p=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+  if (ptoken) {
+    try { return await bootPublic(ptoken); } catch { return showState("error"); }
   }
   const token = /^#t=([A-Za-z0-9_-]{16,})$/.exec(location.hash)?.[1];
   if (!token) return showState("not_found");

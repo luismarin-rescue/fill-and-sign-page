@@ -36,6 +36,12 @@ const S = {
     copy_pending_title: "Your copy is being prepared", copy_pending_body: "This takes a few seconds. This page updates by itself.",
     copy_expired_title: "This copy is no longer available", copy_expired_body: "Copies are kept for 30 days. Please contact the person who sent it to you.",
     error_title: "Can't connect", error_body: "Check your internet connection and try again.",
+    p_eyebrow: "BEFORE YOU START", p_title: "Tell us who you are", p_help: "We fill this in on the form for you.",
+    p_first: "First name", p_last: "Last name", p_cell: "Cell phone", p_email: "Email",
+    start: "Start", starting: "Starting...", continue: "Continue", viewCopy: "View my copy",
+    resume_open: "You have an unfinished form on this phone.", resume_done: "You already filled out this form on this phone.",
+    too_many: "Too many tries from this connection. Please try again in an hour.",
+    closed_title: "This form is closed", closed_body: "It isn't taking new answers. Please contact the person who shared it.",
   },
   es: {
     viewDocument: "Ver documento", close: "Cerrar", preview: "Vista previa", back: "Atrás", next: "Siguiente", finish: "Terminar y firmar",
@@ -70,6 +76,12 @@ const S = {
     copy_pending_title: "Su copia se está preparando", copy_pending_body: "Esto toma unos segundos. Esta página se actualiza sola.",
     copy_expired_title: "Esta copia ya no está disponible", copy_expired_body: "Las copias se guardan 30 días. Comuníquese con la persona que se la envió.",
     error_title: "No hay conexión", error_body: "Revise su conexión a internet e intente de nuevo.",
+    p_eyebrow: "ANTES DE EMPEZAR", p_title: "Díganos quién es", p_help: "Lo ponemos en el formulario por usted.",
+    p_first: "Nombre", p_last: "Apellido", p_cell: "Teléfono celular", p_email: "Correo electrónico",
+    start: "Empezar", starting: "Empezando...", continue: "Continuar", viewCopy: "Ver mi copia",
+    resume_open: "Tiene un formulario sin terminar en este teléfono.", resume_done: "Ya llenó este formulario en este teléfono.",
+    too_many: "Demasiados intentos desde esta conexión. Intente de nuevo en una hora.",
+    closed_title: "Este formulario está cerrado", closed_body: "Ya no recibe respuestas nuevas. Comuníquese con la persona que lo compartió.",
   },
 };
 
