@@ -86,11 +86,12 @@ function control(b, q) {
       else if (fc === "phone") Object.assign(attrs, { type: "tel", inputmode: "tel", autocomplete: "tel" });
       else if (fc === "email") Object.assign(attrs, { type: "email", inputmode: "email", autocomplete: "email", autocapitalize: "none" });
       else if (fc === "zip") Object.assign(attrs, { inputmode: "numeric", autocomplete: "postal-code" });
+      else if (fc === "ssn" || fc === "ein") Object.assign(attrs, { inputmode: "numeric", autocapitalize: "none", spellcheck: "false" });
       const input = h("input", { ...attrs, oninput: () => { set(input.value); refresh(); },
         onblur: () => {
           const n = normalize(b, input.value);
           set(n);
-          input.value = b.type === "text" && fc === "phone" ? display(b, n) : n;
+          input.value = b.type === "text" && ["phone", "ssn", "ein"].includes(fc) ? display(b, n) : n;
           touch(b);
         } });
       return b.type === "dollar" ? h("div", { class: "money" }, h("span", null, "$"), input) : input;

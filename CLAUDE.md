@@ -22,6 +22,7 @@ Phone page for Fill and Sign signers. Token comes from `location.hash` (`#t=<tok
 - `js/preview.js`: `#preview` and `#demo` loading
 - `js/engine.js`: `#engine` for the Mac app (hidden web view): `build` (place.js) and `markup` (markup.js) return base64 PDFs
 - `js/markup.js`: prints Mac markups (text, checks, images, whiteout, highlight, shapes) into pages; no DOM
+- Box extras (W-9): `options[].spot` (choice checks that checkbox, set in `withFormulas`, never a question), `options[].code` (printed instead of the answer), `question_only` (not printed), `show_when.any`, `squares`, ssn/ein checks, cross-out = checkbox 4x wider than tall.
 - `js/dom.js`: `h()` element builder
 - `vendor/`: pdf-lib, pdf.js, Signature font. `tests/`: node tests, demo data
 

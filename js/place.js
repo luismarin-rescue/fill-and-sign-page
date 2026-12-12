@@ -13,10 +13,14 @@
 //           and the box says "Attached: name (page N)"
 // waiting   { signer2: "Maria" }: that signer's empty spots show "Waiting on Maria" (View document only)
 // highlight "signer1": tint that signer's empty spots yellow (View document only)
+// Box options: question_only (answer drives other boxes but isn't printed), squares (N: one character per
+// square, for drawn boxes over a row of little squares), a checkbox much wider than tall prints a line
+// through (cross out) instead of a check.
+//
 // labels    { waiting: (name) => "Waiting on " + name, attached: (list) => "Attached: " + list,
 //             page: (n) => "page " + n, unreadable: (name) => "..." }
 
-import { display, withFormulas, SIGN_TYPES } from "./rules.js";
+import { display, choicePrint, withFormulas, SIGN_TYPES } from "./rules.js";
 
 const TEAL = [0x1d / 255, 0x64 / 255, 0x69 / 255];
 const ORANGE = [1, 0x56 / 255, 0x32 / 255];
@@ -54,6 +58,10 @@ export async function buildPdf(PDFLib, opts) {
     const r = { x: box.x, y: box.y, w: box.width, h: box.height };
     const value = values[box.key] ?? "";
 
+    if (box.question_only) {
+      if (value === "") marker(box, r);
+      continue;
+    }
     if (SIGN_TYPES.includes(box.type)) {
       const img = await embed(images[box.assignee]?.[box.type]);
       if (img) drawContained(page, img, r, 1);
@@ -79,8 +87,10 @@ export async function buildPdf(PDFLib, opts) {
       continue;
     }
     if (box.pdf_field_name && form && fillField(PDFLib, form, box, value, font)) continue;
-    if (box.type === "checkbox") drawCheck(page, r);
-    else drawText(page, display(box, value), r);
+    const shown = box.type === "radio" || box.type === "dropdown" ? choicePrint(box, value) : display(box, value);
+    if (box.type === "checkbox") (r.w >= r.h * 4 ? drawStrike : drawCheck)(page, r);
+    else if (box.squares > 0) drawSquares(page, shown, r, box.squares);
+    else drawText(page, shown, r);
   }
 
   if (form) {
@@ -186,6 +196,27 @@ export async function buildPdf(PDFLib, opts) {
     pg.drawLine({ start: { x: x + s * 0.42, y: y + s * 0.25 }, end: { x: x + s * 0.85, y: y + s * 0.8 }, thickness: t, color: color(INK) });
   }
 
+  // Cross out: a line through the middle of each ~10 pt text line the box covers, the full width of the box.
+  function drawStrike(pg, r) {
+    const n = Math.max(1, Math.round(r.h / 10));
+    for (let i = 0; i < n; i++) {
+      const y = r.y + r.h - (i + 0.5) * (r.h / n);
+      pg.drawLine({ start: { x: r.x, y }, end: { x: r.x + r.w, y }, thickness: 1, color: color(INK) });
+    }
+  }
+
+  // One character centered in each of n equal squares (dashes and spaces dropped if it would not fit).
+  function drawSquares(pg, raw, r, n) {
+    let str = winAnsi(String(raw));
+    if (str.length > n) str = str.replace(/[\s-]/g, "");
+    const cell = r.w / n;
+    const size = clamp(Math.min(r.h * 0.7, cell * 0.9), 5, 14);
+    [...str.slice(0, n)].forEach((ch, i) => {
+      const w = font.widthOfTextAtSize(ch, size);
+      pg.drawText(ch, { x: r.x + i * cell + (cell - w) / 2, y: r.y + (r.h - size * 0.72) / 2, size, font, color: color(INK) });
+    });
+  }
+
   function drawContained(pg, img, r, pad = 0) {
     const w = r.w - pad * 2, h = r.h - pad * 2;
     if (w <= 0 || h <= 0) return;
@@ -224,7 +255,12 @@ function fillField(PDFLib, form, box, value, font) {
   const { PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList } = PDFLib;
   try {
     const field = form.getField(box.pdf_field_name);
-    if (field instanceof PDFTextField) field.setText(winAnsi(display(box, value)));
+    if (field instanceof PDFTextField) {
+      const shown = box.type === "radio" || box.type === "dropdown" ? choicePrint(box, value) : display(box, value);
+      const max = field.getMaxLength();
+      // Comb and short fields (SSN squares, one-letter boxes) take the bare characters.
+      field.setText(winAnsi(max && shown.length > max ? shown.replace(/[\s-]/g, "").slice(0, max) : shown));
+    }
     else if (field instanceof PDFCheckBox) value === "Checked" ? field.check() : field.uncheck();
     else if (field instanceof PDFRadioGroup) field.select(value);
     else if (field instanceof PDFDropdown || field instanceof PDFOptionList) field.select(value);

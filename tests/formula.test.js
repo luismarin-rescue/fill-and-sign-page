@@ -59,3 +59,14 @@ test("whole form: chains, dollars, checkbox, loops", () => {
   assert.ok(r.Box9.error && r.Box10.error);
   assert.ok(r.Box11.error);
 });
+
+test("text functions", () => {
+  assert.equal(run('=LEFT("12345",2)'), "12");
+  assert.equal(run('=RIGHT("12345",3)'), "345");
+  assert.equal(run('=MID("123456789",4,2)'), "45");
+  assert.equal(run('=MID(Box1,1,3)', { Box1: "012345678" }), "012");
+  assert.equal(run('=LEN("abc")'), 3);
+  assert.equal(run('=LEFT("C corporation")'), "C");
+  assert.throws(() => run('=MID("abc",0,1)'));
+  assert.throws(() => compileFormula("=MID(1,2)"));
+});

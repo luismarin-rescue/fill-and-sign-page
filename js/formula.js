@@ -25,8 +25,18 @@ const FUNCS = {
   AND: (args) => flat(args).every(bool),
   OR: (args) => flat(args).some(bool),
   NOT: ([v]) => !bool(v),
+  // Text, like Sheets: =MID(Box14, 4, 2) gives the 4th and 5th characters.
+  LEFT: ([v, n = 1]) => text(one(v)).slice(0, count(n)),
+  RIGHT: ([v, n = 1]) => { const s = text(one(v)), c = count(n); return c ? s.slice(-c) : ""; },
+  MID: ([v, start, n]) => {
+    const st = num(start);
+    if (st < 1) throw new FormulaError("#VALUE!");
+    return text(one(v)).substr(Math.floor(st) - 1, count(n));
+  },
+  LEN: ([v]) => text(one(v)).length,
 };
-const ARITY = { ROUND: [1, 2], ROUNDUP: [1, 2], ROUNDDOWN: [1, 2], ABS: [1, 1], IF: [2, 3], NOT: [1, 1] };
+const ARITY = { ROUND: [1, 2], ROUNDUP: [1, 2], ROUNDDOWN: [1, 2], ABS: [1, 1], IF: [2, 3], NOT: [1, 1],
+  LEFT: [1, 2], RIGHT: [1, 2], MID: [3, 3], LEN: [1, 1] };
 
 // ---------- tokenizer ----------
 const TOKEN = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|("(?:[^"]|"")*")|([A-Za-z_][A-Za-z0-9_]*)|(<=|>=|<>|[-+*/^&=<>(),:]))/y;
@@ -188,6 +198,8 @@ function bool(v) {
   if (typeof v === "string" && /^(true|false)$/i.test(v)) return /^true$/i.test(v);
   return num(v) !== 0;
 }
+function one(v) { if (Array.isArray(v)) throw new FormulaError("A range can only go inside a function"); return v; }
+function count(n) { const c = Math.floor(num(n)); if (c < 0) throw new FormulaError("#VALUE!"); return c; }
 function text(v) {
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   if (typeof v === "number") return String(clean(v));

@@ -5,6 +5,8 @@
 //   text           as typed            number   "1234.5"        dollar  "1234.50"
 //   date           "YYYY-MM-DD"        checkbox "Checked" / "Unchecked"
 //   radio/dropdown the option's English text   phone check "7135551234"
+//   ssn / ein check  "123456789" (9 digits; shown as 123-45-6789 / 12-3456789)
+//   checkbox linked from a choice (option.spot): computed here, "Checked" when that option is picked
 //   photo          value empty, files in answers.photo_paths
 //   file           JSON list of the file names (set by the server), files in answers.photo_paths
 //   formula        computed by formula.js ("$1,234.50" when built from dollar boxes)
@@ -20,6 +22,13 @@ export const AUTO_TYPES = ["name", "email", "phone", "date_signed"];
 export const SIGN_TYPES = ["signature", "initials"];
 
 export const isQuestion = (b) => b.assignee !== "me" && QUESTION_TYPES.includes(b.type);
+
+/** Keys of checkboxes that a Pick one / Dropdown choice checks (option.spot). They are not questions. */
+export function spotKeys(boxes) {
+  const out = new Set();
+  for (const b of boxes) if (b.type === "radio" || b.type === "dropdown") for (const o of b.options ?? []) if (o.spot) out.add(o.spot);
+  return out;
+}
 
 // ---------- format checks ----------
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -45,6 +54,14 @@ export function isoDate(v) {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/** The 9 digits of an SSN or EIN ("123-45-6789", "12 3456789"), or null. */
+export function tinDigits(v) {
+  const s = String(v ?? "").trim();
+  if (!/^[\d\s-]+$/.test(s)) return null;
+  const d = s.replace(/\D/g, "");
+  return d.length === 9 ? d : null;
+}
+
 /** Number from "1,234.50", "$1,234.50", "-3", or null. */
 export function parseNumber(v) {
   const s = String(v ?? "").trim().replace(/[$,\s]/g, "");
@@ -59,6 +76,7 @@ export function checkFormat(kind, value) {
     case "email": return EMAIL.test(v);
     case "zip": return ZIP.test(v);
     case "date": return isoDate(v) !== null;
+    case "ssn": case "ein": return tinDigits(v) !== null;
     default: return true;
   }
 }
@@ -77,6 +95,7 @@ export function normalize(box, raw) {
       if (box.format_check === "phone") return phoneDigits(v) ?? v;
       if (box.format_check === "date") return isoDate(v) ?? v;
       if (box.format_check === "email") return v.toLowerCase();
+      if (box.format_check === "ssn" || box.format_check === "ein") return tinDigits(v) ?? v;
       return v;
     default: return v;
   }
@@ -94,6 +113,7 @@ export function display(box, value) {
     case "text":
       if (box.format_check === "phone") return usPhone(v);
       if (box.format_check === "date") return usDate(v);
+      if (box.format_check === "ssn" || box.format_check === "ein") return tin(box.format_check, v);
       return v;
     default: return v;
   }
@@ -102,6 +122,11 @@ export function formatDollars(n) {
   return (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function usDate(v) { const iso = isoDate(v); if (!iso) return v; const [y, m, d] = iso.split("-"); return `${m}/${d}/${y}`; }
+function tin(kind, v) {
+  const d = tinDigits(v);
+  if (!d) return v;
+  return kind === "ssn" ? `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}` : `${d.slice(0, 2)}-${d.slice(2)}`;
+}
 function usPhone(v) { const d = phoneDigits(v); return d ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : v; }
 
 /** File names stored for a file box (JSON list), or []. */
@@ -113,6 +138,11 @@ export function fileNames(value) {
 export function optionLabel(box, value, lang) {
   const o = (box.options ?? []).find((x) => x.en === value);
   return o ? (lang === "es" && o.es ? o.es : o.en) : value;
+}
+/** What a picked choice prints on the PDF: its short code (option.code, e.g. "C") if set, else the answer. */
+export function choicePrint(box, value) {
+  const o = (box.options ?? []).find((x) => x.en === value);
+  return o?.code?.trim() || value;
 }
 export function questionText(box, lang) {
   return (lang === "es" && box.question_es?.trim()) || box.question_en?.trim() || box.key;
@@ -130,7 +160,7 @@ export function isVisible(box, byKey, values, seen = new Set()) {
   if (!isVisible(parent, byKey, values, seen)) return false;
   let v = values[parent.key] ?? "";
   if (parent.type === "checkbox" && v === "") v = "Unchecked";
-  return v === sw.equals;
+  return Array.isArray(sw.any) && sw.any.length ? sw.any.includes(v) : v === sw.equals;
 }
 
 export const keyMap = (boxes) => new Map(boxes.map((b) => [b.key, b]));
@@ -139,7 +169,8 @@ const bySort = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.key.loca
 /** This signer's question cards that show right now, in my drag order. */
 export function visibleQuestions(boxes, role, values) {
   const byKey = keyMap(boxes);
-  return boxes.filter((b) => b.assignee === role && isQuestion(b) && isVisible(b, byKey, values)).sort(bySort);
+  const spots = spotKeys(boxes);
+  return boxes.filter((b) => b.assignee === role && isQuestion(b) && !spots.has(b.key) && isVisible(b, byKey, values)).sort(bySort);
 }
 
 /** This signer's signature and initials spots, top of page 1 first. */
@@ -154,7 +185,7 @@ export const needsInitials = (boxes, role) => boxes.some((b) => b.assignee === r
 // ---------- checks ----------
 /**
  * Problem with one answer, or null. Codes (labels live in i18n.js):
- *   required, phone, email, zip, date, number, dollar, choice, photos_min
+ *   required, phone, email, zip, date, ssn, ein, number, dollar, choice, photos_min
  * photoCount: photos or files added for a photo or file box.
  */
 export function answerError(box, value, photoCount = 0) {
@@ -188,10 +219,23 @@ export function formErrors(boxes, role, values, photoCounts = {}) {
 }
 
 // ---------- formulas + submit ----------
-/** All values including computed formulas (formula errors print blank). */
+/**
+ * All values ready to print: answers to hidden questions dropped, typed answers cleaned up
+ * (SSN digits, dates...), checkboxes linked from choices set, then formulas computed (errors print blank).
+ */
 export function withFormulas(boxes, values) {
-  const out = { ...values };
-  for (const [k, r] of Object.entries(computeFormulas(boxes, values))) out[k] = r.value;
+  const byKey = keyMap(boxes);
+  const out = {};
+  for (const [k, v] of Object.entries(values)) {
+    const b = byKey.get(k);
+    if (b && !isVisible(b, byKey, values)) continue;
+    out[k] = b && typeof v === "string" && QUESTION_TYPES.includes(b.type) && !UPLOAD_TYPES.includes(b.type) ? normalize(b, v) : v;
+  }
+  for (const b of boxes) {
+    if (b.type !== "radio" && b.type !== "dropdown") continue;
+    for (const o of b.options ?? []) if (o.spot && byKey.has(o.spot)) out[o.spot] = out[b.key] === o.en ? "Checked" : "Unchecked";
+  }
+  for (const [k, r] of Object.entries(computeFormulas(boxes, out))) out[k] = r.value;
   return out;
 }
 
@@ -209,7 +253,11 @@ export function submission(boxes, role, values) {
     if (v !== "") out[b.key] = v;
   }
   const all = withFormulas(boxes, values);
-  for (const b of boxes) if (b.assignee === role && b.type === "formula" && all[b.key] !== "") out[b.key] = all[b.key];
+  const spots = spotKeys(boxes);
+  for (const b of boxes) {
+    if (b.assignee !== role || all[b.key] === undefined || all[b.key] === "") continue;
+    if (b.type === "formula" || spots.has(b.key)) out[b.key] = all[b.key];
+  }
   return out;
 }
 
