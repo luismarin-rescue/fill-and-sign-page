@@ -7,7 +7,8 @@ import { isQuestion, progress, needsSignature, needsInitials } from "./rules.js"
 import { makePads, renderSign, validateSign, exportPads } from "./steps/sign.js";
 import { renderQuestions, validateQuestions, photoCounts } from "./steps/questions.js";
 import { renderReview, validateReview, finish } from "./steps/review.js";
-import { renderStart } from "./steps/start.js";
+import { renderStart, renderProfile, validateProfile } from "./steps/profile.js";
+import { autoFromProfile, initialsOf } from "./profile-rules.js";
 import { openViewer } from "./viewer.js";
 import { stateView } from "./states.js";
 import { isPreview, isDemo, fromPayload, loadDemo, demoState } from "./preview.js";
@@ -25,6 +26,13 @@ app.updateProgress = () => {
 };
 app.showBox = (box) => openViewer(app, { box });
 app.syncSignature = () => exportPads(app);
+/** Signature or initials to show for this signer: newly drawn, else their saved one (unless redrawing). */
+app.sigFor = (kind) => app.sig[kind] ?? (app.useSaved(kind) ? app.savedSig[kind] : null);
+app.typedName = () => (app.profile?.first ? `${app.profile.first} ${app.profile.last}`.trim() : app.signer?.name ?? "");
+app.typedInitials = () => initialsOf(app.profile?.first ? app.profile : { first: app.signer?.name ?? "" });
+app.useSaved = (kind) => !app.redraw && !app.needsProfile && !!app.savedSig?.[kind];
+app.editProfile = () => { app.editingProfile = true; buildSteps(); app.go(app.steps.indexOf("profile")); };
+app.changeSignature = () => { app.redraw = true; app.pads = makePads(app); buildSteps(); app.go(app.steps.indexOf("sign")); };
 app.go = (i) => { app.i = i; render(); };
 app.reload = () => boot();
 app.finished = (state) => (state === "copy" ? boot() : showState("done"));
@@ -62,7 +70,8 @@ function render() {
   bar = h("div", { class: "bar-fill" });
   main = h("main", { class: "scroll", id: "main" });
   const step = app.steps[app.i];
-  if (step === "sign") renderSign(main, app);
+  if (step === "profile") renderProfile(main, app);
+  else if (step === "sign") renderSign(main, app);
   else if (step === "questions") renderQuestions(main, app);
   else renderReview(main, app);
   root.replaceChildren(
@@ -78,6 +87,11 @@ function render() {
 
 async function next() {
   const step = app.steps[app.i];
+  if (step === "profile") {
+    if (!validateProfile(app)) return;
+    Object.assign(app.answers, autoFromProfile(app.boxes, app.role, app.profile));
+    for (const pad of Object.values(app.pads)) if (!pad.touched) pad.text = pad.kind === "signature" ? app.typedName() : app.typedInitials();
+  }
   if (step === "sign" && !(await validateSign(app))) return;
   if (step === "questions" && !validateQuestions(app)) return;
   if (step === "review") { if (validateReview(app)) finish(app); return; }
@@ -85,14 +99,38 @@ async function next() {
   render();
 }
 
-function start(data) {
+/** Steps for this signer: profile setup (first form or "Edit my profile"), signature (unless saved ones
+ *  cover it), questions, review. */
+function buildSteps() {
+  const sig = needsSignature(app.boxes, app.role), ini = needsInitials(app.boxes, app.role);
+  const sign = app.needsProfile || app.redraw || (sig && !app.savedSig.signature) || (ini && !app.savedSig.initials);
+  app.steps = [...(app.editingProfile ? ["profile"] : []), ...(sign && Object.keys(app.pads).length ? ["sign"] : []),
+    ...(app.boxes.some((b) => b.assignee === app.role && isQuestion(b)) ? ["questions"] : []), "review"];
+}
+
+/** Saved signature/initials as data URLs (their links last 10 minutes; the page may sit open longer). */
+async function loadSaved(urls) {
+  const out = {};
+  for (const [kind, url] of Object.entries(urls ?? {})) {
+    try {
+      const blob = await (await fetch(url, { referrerPolicy: "no-referrer" })).blob();
+      out[kind] = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+    } catch { /* fall back to drawing it */ }
+  }
+  return out;
+}
+
+async function start(data) {
   Object.assign(app, { data, form: data.form, boxes: data.boxes, role: data.role ?? data.signer.role, signer: data.signer, signers: data.signers ?? [],
     answers: data.answers ?? {}, values: {}, files: {}, sig: {}, touched: new Set(), showErrors: false, agreed: false, i: 0,
     preview: !!data.preview, token: data.token, documentUrl: data.document_url, photoUrls: data.photo_urls, imageUrls: data.images, pdfBytes: data.pdfBytes ?? null });
   for (const b of app.boxes) if (b.assignee === app.role && isQuestion(b)) app.values[b.key] = app.answers[b.key] ?? b.default_value ?? "";
+  const p = data.profile ?? null;
+  Object.assign(app, { needsProfile: !!data.needs_profile, canEditProfile: !!data.can_edit_profile, redraw: false,
+    profile: p ? { ...p, noMiddle: !data.needs_profile && !p.middle ? true : undefined } : null, savedSig: await loadSaved(data.saved) });
+  app.editingProfile = app.needsProfile;
   app.pads = makePads(app);
-  app.steps = [...(needsSignature(app.boxes, app.role) || needsInitials(app.boxes, app.role) ? ["sign"] : []),
-    ...(app.boxes.some((b) => b.assignee === app.role && isQuestion(b)) ? ["questions"] : []), "review"];
+  buildSteps();
   render();
 }
 

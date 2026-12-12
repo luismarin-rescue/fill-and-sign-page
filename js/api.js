@@ -36,10 +36,8 @@ export async function publicInfo(ptoken) {
   }
 }
 
-/** Public link: starts this person's own form. Returns { state: "open", token }; throws ApiError (body.fields, 429). */
-export const publicStart = (ptoken, p) => post("public-form", {
-  ptoken, action: "start", first: p.first, last: p.last, cell: p.cell, email: p.email, website: p.website,
-});
+/** Public link: starts this person's own form with their profile. Returns { state: "open", token }; throws ApiError (body.fields, 429). */
+export const publicStart = (ptoken, profile, website) => post("public-form", { ptoken, action: "start", profile, website });
 
 export async function fetchBytes(url) {
   let res;

@@ -1,4 +1,4 @@
-// Preview mode (#preview: the Mac app pushes a form in) and the localhost click-through (#demo).
+// Preview mode (#preview: the Mac app pushes a form in) and the localhost click-through (#demo, #demo-profile).
 export const isPreview = () => location.hash === "#preview";
 export const isDemo = () => location.hash.startsWith("#demo");
 
@@ -17,6 +17,10 @@ export async function loadDemo() {
   const [json, pdf] = await Promise.all([fetch("tests/demo.json").then((r) => r.json()), fetch("tests/demo.pdf").then((r) => r.arrayBuffer())]);
   const data = fromPayload(json);
   data.pdfBytes = new Uint8Array(pdf);
+  if (location.hash === "#demo-profile") { // first form for a contact: profile setup step
+    Object.assign(data, { needs_profile: true, can_edit_profile: true,
+      profile: { first: "Dana", middle: "", last: "Owner", email: "dana@example.com", cell: "7135551234", address1: "", address2: "", city: "", state: "", zip: "" } });
+  }
   return data;
 }
 

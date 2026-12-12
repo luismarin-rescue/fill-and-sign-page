@@ -41,7 +41,7 @@ async function buildBytes(app) {
   for (const b of visible) if (b.type === "file" && app.files[b.key]?.length)
     files[b.key] = await Promise.all(app.files[b.key].map(async (f) => ({ name: f.file.name, bytes: new Uint8Array(await (await fileBlob(f)).arrayBuffer()) })));
   const images = { ...o.images, [app.role]: { ...o.images[app.role] } };
-  for (const kind of ["signature", "initials"]) if (app.sig[kind]) images[app.role][kind] = await dataBytes(app.sig[kind]);
+  for (const kind of ["signature", "initials"]) if (app.sigFor(kind)) images[app.role][kind] = await dataBytes(app.sigFor(kind));
   const waiting = {};
   for (const s of app.signers) if (s.role !== app.role && s.status !== "completed") waiting[s.role] = s.name;
   const values = { ...app.answers, ...submission(app.boxes, app.role, app.values) };
@@ -52,7 +52,7 @@ async function buildBytes(app) {
 }
 
 const stamp = (app) => JSON.stringify([getLang(), submission(app.boxes, app.role, app.values),
-  Object.entries(app.files).map(([k, v]) => [k, v.map((f) => [f.file.name, f.file.size, f.file.lastModified])]), app.sig.signature, app.sig.initials]);
+  Object.entries(app.files).map(([k, v]) => [k, v.map((f) => [f.file.name, f.file.size, f.file.lastModified])]), app.sigFor("signature"), app.sigFor("initials"), app.answers]);
 
 export async function openViewer(app, { box } = {}) {
   const scroller = h("div", { class: "vscroll" });

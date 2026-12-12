@@ -144,3 +144,8 @@ input[type=text], input[type=tel], input[type=email], input[type=date], select {
 .consent { margin-top: 10px; font-size: 14px; color: var(--muted); }
 .consent summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); cursor: pointer; }
 .consent p { margin: 6px 0; }
+
+/* profile setup */
+.agree.small { font-size: 14px; min-height: 36px; margin-top: 10px; align-items: center; }
+.agree.small input { width: 22px; height: 22px; }
+input:disabled { opacity: 0.45; }

@@ -18,7 +18,7 @@ export const QUESTION_TYPES = ["text", "number", "dollar", "date", "checkbox", "
 export const UPLOAD_TYPES = ["photo", "file"];
 export const MAX_FILES = 5; // per file upload box (the server allows the same)
 export const fileLimit = (box) => Math.min(MAX_FILES, Math.max(1, box.photo_count ?? 1));
-export const AUTO_TYPES = ["name", "email", "phone", "date_signed"];
+export const AUTO_TYPES = ["name", "email", "phone", "date_signed", "full_name", "address", "city", "state", "zip", "full_address"];
 export const SIGN_TYPES = ["signature", "initials"];
 
 export const isQuestion = (b) => b.assignee !== "me" && QUESTION_TYPES.includes(b.type);

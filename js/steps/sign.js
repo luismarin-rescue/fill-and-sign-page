@@ -6,20 +6,20 @@ import { needsSignature, needsInitials } from "../rules.js";
 const INK = "#0B1A33";
 const MAX_W = { signature: 600, initials: 300 };
 
-const initialsOf = (name) => (name || "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
-
-/** Pads this signer needs, created once so a re-render keeps the drawing. */
+/** Pads this signer needs, created once so a re-render keeps the drawing. Profile setup always asks for
+ *  both (they are saved for later forms); otherwise only what the form needs and no saved one covers. */
 export function makePads(app) {
   const pads = {};
-  const mk = (kind, text) => ({ kind, mode: "draw", text, ink: false, canvas: h("canvas", { class: "pad-canvas" }), sized: false });
-  if (needsSignature(app.boxes, app.role)) pads.signature = mk("signature", app.signer?.name ?? "");
-  if (needsInitials(app.boxes, app.role)) pads.initials = mk("initials", initialsOf(app.signer?.name));
+  const mk = (kind, text) => ({ kind, mode: "draw", text, ink: false, touched: false, canvas: h("canvas", { class: "pad-canvas" }), sized: false });
+  const want = (kind, needed) => app.needsProfile || (needed && (app.redraw || !app.savedSig?.[kind]));
+  if (want("signature", needsSignature(app.boxes, app.role))) pads.signature = mk("signature", app.typedName());
+  if (want("initials", needsInitials(app.boxes, app.role))) pads.initials = mk("initials", app.typedInitials());
   return pads;
 }
 
 export function renderSign(el, app) {
   el.append(h("div", { class: "step-head" }, h("div", { class: "eyebrow" }, t("stepOf", app.i + 1, app.steps.length)),
-    h("h1", null, t("signTitle")), h("p", { class: "muted" }, t("signHelp"))));
+    h("h1", null, t("signTitle")), h("p", { class: "muted" }, t(app.needsProfile || app.canEditProfile ? "signHelpSave" : "signHelp"))));
   for (const pad of Object.values(app.pads)) el.append(padCard(pad, app));
 }
 
@@ -46,7 +46,7 @@ function padCard(pad, app) {
     } else {
       const sample = h("div", { class: `typed ${pad.kind}` }, pad.text);
       const input = h("input", { type: "text", value: pad.text, placeholder: t("typedPlaceholder"), maxlength: "40", autocomplete: "off",
-        "aria-label": t(pad.kind), oninput: () => { pad.text = input.value; sample.textContent = pad.text; } });
+        "aria-label": t(pad.kind), oninput: () => { pad.touched = true; pad.text = input.value; sample.textContent = pad.text; } });
       body.append(input, sample);
     }
   }
