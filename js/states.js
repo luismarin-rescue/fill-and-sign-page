@@ -13,7 +13,7 @@ export function stateView(app, kind, data = {}) {
     case "waiting": body.textContent = t("waiting_body", data.names ?? ""); break;
     case "copy":
       body.textContent = t("copy_body");
-      actions.append(h("a", { class: "btn primary", href: data.url, download: "" }, t("download")));
+      actions.append(h("button", { type: "button", class: "btn primary", onclick: () => app.downloadCopy(data.url) }, t("download")));
       break;
     case "copy_pending": body.textContent = t("copy_pending_body"); actions.append(h("button", { type: "button", class: "btn primary", onclick: () => app.reload() }, t("refresh"))); break;
     case "error": body.textContent = t("error_body"); actions.append(h("button", { type: "button", class: "btn primary", onclick: () => app.reload() }, t("retry"))); break;

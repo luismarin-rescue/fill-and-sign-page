@@ -26,6 +26,17 @@ app.syncSignature = () => exportPads(app);
 app.go = (i) => { app.i = i; render(); };
 app.reload = () => boot();
 app.finished = (state) => (state === "copy" ? boot() : showState("done"));
+let pendingChecks = 0;
+
+/** Download PDF: ask for a fresh 10-minute link on each tap (the page may have sat open a while). */
+app.downloadCopy = async (demoUrl) => {
+  if (!app.token) { if (demoUrl) location.href = demoUrl; return; }
+  try {
+    const data = await openForm(app.token);
+    if (data.state === "copy" && data.final_pdf_url) location.href = data.final_pdf_url;
+    else route(data);
+  } catch { showState("error"); }
+};
 
 function langSwitch() {
   return h("div", { class: "seg", role: "group", "aria-label": t("langLabel") }, ["en", "es"].map((l) =>
@@ -89,7 +100,10 @@ function route(data) {
   switch (data.state) {
     case "open": return start(data);
     case "submitted": return showState("waiting", { names: others });
-    case "copy": return showState(data.final_pdf_url ? "copy" : "copy_pending", { url: data.final_pdf_url, until: data.form?.copies_expire_at });
+    case "copy":
+      // The final PDF takes a few seconds to build: check again by itself for about a minute.
+      if (!data.final_pdf_url && app.token && pendingChecks++ < 12) setTimeout(boot, 5000);
+      return showState(data.final_pdf_url ? "copy" : "copy_pending", { url: data.final_pdf_url, until: data.form?.copies_expire_at });
     case "canceled": case "expired": case "copy_expired": return showState(data.state);
     default: return showState("not_found");
   }

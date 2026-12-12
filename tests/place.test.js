@@ -48,6 +48,23 @@ test("builds a PDF with fields, text, checks, photos, signatures and waiting spo
   if (process.env.SAVE_PDF) writeFileSync(process.env.SAVE_PDF, out);
 });
 
+test("final copy (as finish builds it): no waiting text, flattened, blank optional spots", async () => {
+  const boxes = [
+    b("Box1", "text", "signer1", 50, 700, 200, 20, { pdf_field_name: "owner" }),
+    b("Box2", "text", "signer2", 300, 700, 200, 20, { required: false }),
+    b("Box3", "photo", "signer1", 50, 300, 300, 120, { photo_count: 1 }),
+    b("Box4", "signature", "signer2", 300, 200, 180, 36),
+    b("Box5", "initials", "signer1", 50, 200, 60, 30),
+  ];
+  const out = await buildPdf(PDFLib, {
+    pdfBytes: await samplePdf(), boxes, values: { Box1: "Ana López" },
+    photos: { Box3: [PNG] }, images: { signer1: { initials: PNG }, signer2: { signature: PNG } },
+  });
+  const back = await PDFLib.PDFDocument.load(out);
+  assert.equal(back.getForm().getFields().length, 0);
+  assert.equal(back.getPageCount(), 1);
+});
+
 test("winAnsi keeps Spanish letters", () => {
   assert.equal(winAnsi("Sí, señor ¿qué? — 漢"), "Sí, señor ¿qué? — ?");
 });

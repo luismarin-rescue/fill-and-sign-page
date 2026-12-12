@@ -5,7 +5,7 @@ Phone page for Fill and Sign signers. Token comes from `location.hash` (`#t=<tok
 ## Rules
 - Plain JS ES modules, no framework, no build step, no CDN, no npm packages at runtime.
 - All form logic (format checks, show-when, formulas, required, what to submit) lives only in `js/rules.js` and `js/formula.js`. Never copy it into screens.
-- `js/place.js` draws the PDF and is shared with the server's finish function. Keep it free of DOM code.
+- `js/place.js` (with `rules.js`, `formula.js`) draws the PDF and is shared with the server's finish function, which imports them from jsDelivr at a pinned commit of this repo to build the final signed PDF. Keep them free of DOM code. After changing any of the three: push, update the commit in `FillAndSign/supabase/functions/finish/index.ts`, redeploy finish.
 - Every visible string lives in `js/i18n.js` (EN and ES). Question and option text comes from `questionText` / `optionLabel`.
 - One file per screen, each under about 300 lines. Delete unused code. No `console.log`.
 - Strict CSP in `index.html`: no inline scripts or style attributes (set `el.style` from JS instead).
@@ -25,7 +25,7 @@ Phone page for Fill and Sign signers. Token comes from `location.hash` (`#t=<tok
 ## Server contract
 Base `https://lhwewacfuctnwgokcsto.supabase.co/functions/v1/`, POST JSON, no auth header.
 - `open-form {token}` returns `{state}`: not_found, canceled, expired, copy_expired, open, submitted, copy.
-  open/submitted add signer, signers, form, boxes, answers, photo_urls, images, document_url. copy has final_pdf_url (null = still preparing).
+  open/submitted add signer, signers, form, boxes, answers, photo_urls, images, document_url. copy has final_pdf_url (10-minute download link, null = still preparing; the Download button asks again on each tap).
 - `submit {token, action:"photo_urls", photos:{key:count}}` returns `{uploads:{key:[{path,url}]}}`; PUT each file to its url.
 - `submit {token, action:"submit", answers, photos:{key:[path]}, signature, initials}` returns `{state:"submitted"|"copy"}`.
 - Errors are `{error}`; 409 with `{state}` means the link changed: reload.
